@@ -1,14 +1,21 @@
-<!-- templates/results.html -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Analysis Results</title>
+    <style>
+        body { font-family: system-ui, sans-serif; max-width: 760px; margin: 3rem auto; padding: 0 1rem; color: #1b1b1f; text-align: center; }
+        img { max-width: 100%; height: auto; border-radius: 8px; box-shadow: 0 2px 12px rgba(0,0,0,.15); }
+        a.button { display: inline-block; margin-top: 1.5rem; padding: .6rem 1.2rem; border-radius: 6px;
+                   background: #0275d8; color: #fff; text-decoration: none; }
+        a.button:hover { background: #025aa5; }
+    </style>
 </head>
 <body>
-    <h1>Analysis Results</h1>
-    <img src="{{ image_url }}" alt="Heatmap" style="max-width: 100%;">
+    <h1>{{ side_label }} heatmap{% if map_name %} &mdash; {{ map_name }}{% endif %}</h1>
+    <img src="{{ image_url }}" alt="Player position heatmap">
     <br>
-    <a href="/">Upload another demo</a>
+    <a class="button" href="/">Upload another demo</a>
 </body>
 </html>

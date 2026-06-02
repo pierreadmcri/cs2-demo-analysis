@@ -1,18 +1,55 @@
-<!-- templates/index.html -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CS2 Demo Analyzer</title>
+    <style>
+        body { font-family: system-ui, sans-serif; max-width: 640px; margin: 3rem auto; padding: 0 1rem; color: #1b1b1f; }
+        h1 { margin-bottom: .25rem; }
+        p.sub { color: #555; margin-top: 0; }
+        form { display: grid; gap: 1rem; margin-top: 2rem; }
+        label { font-weight: 600; display: block; margin-bottom: .35rem; }
+        select, input[type="file"] { width: 100%; padding: .5rem; box-sizing: border-box; }
+        button { padding: .7rem 1.2rem; font-size: 1rem; border: 0; border-radius: 6px;
+                 background: #d9534f; color: #fff; cursor: pointer; }
+        button:hover { background: #c9302c; }
+        .error { background: #fdecea; color: #b71c1c; padding: .75rem 1rem; border-radius: 6px; }
+        .row { display: flex; gap: 1rem; }
+        .row > div { flex: 1; }
+    </style>
 </head>
 <body>
-    <h1>Upload CS2 Demo File</h1>
-    <form method="POST" enctype="multipart/form-data">
-        <input type="file" name="file">
-        <input type="submit" value="Analyze">
-    </form>
+    <h1>CS2 Demo Analyzer</h1>
+    <p class="sub">Upload a Counter-Strike 2 <code>.dem</code> file to generate a player-position heatmap.</p>
+
     {% if error %}
-    <p style="color: red;">Error: {{ error }}</p>
+    <p class="error">{{ error }}</p>
     {% endif %}
+
+    <form method="POST" enctype="multipart/form-data">
+        <div>
+            <label for="file">Demo file (.dem)</label>
+            <input id="file" type="file" name="file" accept=".dem" required>
+        </div>
+        <div class="row">
+            <div>
+                <label for="side">Side</label>
+                <select id="side" name="side">
+                    <option value="t">T side</option>
+                    <option value="ct">CT side</option>
+                </select>
+            </div>
+            <div>
+                <label for="method">Heatmap style</label>
+                <select id="method" name="method">
+                    <option value="hist">Histogram</option>
+                    <option value="hex">Hexbin</option>
+                    <option value="kde">Density (KDE)</option>
+                </select>
+            </div>
+        </div>
+        <button type="submit">Analyze</button>
+    </form>
 </body>
 </html>
