@@ -3,19 +3,109 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Analysis Results</title>
+    <title>Match report &mdash; {{ report.map_name }}</title>
     <style>
-        body { font-family: system-ui, sans-serif; max-width: 760px; margin: 3rem auto; padding: 0 1rem; color: #1b1b1f; text-align: center; }
-        img { max-width: 100%; height: auto; border-radius: 8px; box-shadow: 0 2px 12px rgba(0,0,0,.15); }
-        a.button { display: inline-block; margin-top: 1.5rem; padding: .6rem 1.2rem; border-radius: 6px;
+        body { font-family: system-ui, sans-serif; max-width: 960px; margin: 2.5rem auto; padding: 0 1rem;
+               background: #14171c; color: #e8eaed; }
+        h1, h2 { margin-bottom: .5rem; }
+        .map-name { color: #9aa0a6; font-weight: 400; }
+        .scoreline { display: flex; align-items: center; justify-content: center; gap: 1.25rem;
+                     margin: 1.5rem 0 2rem; font-size: 1.6rem; font-weight: 700; flex-wrap: wrap; }
+        .scoreline .pts { font-size: 2.2rem; color: #d9534f; }
+        table { width: 100%; border-collapse: collapse; margin: .75rem 0 2rem; font-size: .95rem; }
+        th, td { padding: .5rem .6rem; text-align: right; border-bottom: 1px solid #262c35; }
+        th:first-child, td:first-child { text-align: left; }
+        th { color: #9aa0a6; font-weight: 600; text-transform: uppercase; font-size: .75rem; letter-spacing: .05em; }
+        tr:hover td { background: #1b2027; }
+        .team-header { display: flex; justify-content: space-between; align-items: baseline; margin-top: 1.5rem; }
+        .team-header .score { color: #d9534f; font-weight: 700; }
+        .pos { color: #6cc070; } .neg { color: #e57373; }
+        .timeline { display: flex; flex-wrap: wrap; gap: 4px; margin: .75rem 0 2rem; }
+        .round { width: 26px; height: 26px; border-radius: 4px; display: flex; align-items: center;
+                 justify-content: center; font-size: .7rem; font-weight: 700; cursor: default; }
+        .round.ct { background: #2b4a73; color: #aecdf2; }
+        .round.t  { background: #7a5a23; color: #f2d8ae; }
+        .round.other { background: #333a45; color: #9aa0a6; }
+        .heatmaps { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1.5rem; }
+        .heatmaps img { width: 100%; height: auto; border-radius: 8px; }
+        .heatmaps figure { margin: 0; }
+        .heatmaps figcaption { text-align: center; color: #9aa0a6; margin-top: .4rem; }
+        a.button { display: inline-block; margin: 2rem 0; padding: .6rem 1.2rem; border-radius: 6px;
                    background: #0275d8; color: #fff; text-decoration: none; }
         a.button:hover { background: #025aa5; }
+        .legend { color: #6f767e; font-size: .85rem; margin-bottom: 2rem; }
     </style>
 </head>
 <body>
-    <h1>{{ side_label }} heatmap{% if map_name %} &mdash; {{ map_name }}{% endif %}</h1>
-    <img src="{{ image_url }}" alt="Player position heatmap">
-    <br>
-    <a class="button" href="/">Upload another demo</a>
+    <h1>Match report <span class="map-name">&mdash; {{ report.map_name }}</span></h1>
+
+    <div class="scoreline">
+        {% for team in report.teams %}
+            <span>{{ team.name }}</span>
+            <span class="pts">{{ team.score }}</span>
+            {% if not loop.last %}<span>:</span>{% endif %}
+        {% endfor %}
+    </div>
+
+    {% for team in report.teams %}
+    <div class="team-header">
+        <h2>{{ team.name }}</h2>
+        <span class="score">{{ team.score }} rounds</span>
+    </div>
+    <table>
+        <thead>
+            <tr>
+                <th>Player</th><th>K</th><th>D</th><th>A</th><th>+/-</th>
+                <th>K/D</th><th>HS%</th><th>ADR</th><th>KAST%</th><th>Impact</th><th>Rating</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for p in team.players %}
+            <tr>
+                <td>{{ p.name }}</td>
+                <td>{{ p.kills }}</td>
+                <td>{{ p.deaths }}</td>
+                <td>{{ p.assists }}</td>
+                <td class="{{ 'pos' if p.diff > 0 else 'neg' if p.diff < 0 else '' }}">{{ '%+d' % p.diff }}</td>
+                <td>{{ '%.2f' % p.kd }}</td>
+                <td>{{ p.hs_pct }}</td>
+                <td>{{ p.adr }}</td>
+                <td>{{ p.kast }}</td>
+                <td>{{ '%.2f' % p.impact }}</td>
+                <td><strong>{{ '%.2f' % p.rating }}</strong></td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% endfor %}
+
+    <h2>Rounds</h2>
+    <div class="timeline">
+        {% for r in report.rounds %}
+        <div class="round {{ r.winner if r.winner in ('ct', 't') else 'other' }}"
+             title="Round {{ r.num }} &mdash; {{ r.winner_team or r.winner }} ({{ r.reason }}{% if r.bomb_site != 'not_planted' %}, bomb on {{ r.bomb_site }}{% endif %})">
+            {{ r.num }}
+        </div>
+        {% endfor %}
+    </div>
+    <p class="legend">Blue = CT round win, orange = T round win. Hover a round for the end reason.</p>
+
+    {% if report.heatmap_error %}
+    <p class="legend">{{ report.heatmap_error }}</p>
+    {% endif %}
+
+    {% if report.heatmaps %}
+    <h2>Position heatmaps</h2>
+    <div class="heatmaps">
+        {% for h in report.heatmaps %}
+        <figure>
+            <img src="{{ h.url }}" alt="{{ h.side_label }} position heatmap">
+            <figcaption>{{ h.side_label }}</figcaption>
+        </figure>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    <a class="button" href="/">Analyze another demo</a>
 </body>
 </html>

@@ -1,21 +1,30 @@
 # CS2 Demo Analysis
 
-A small Flask web app that turns a Counter-Strike 2 demo (`.dem`) file into a
-**player-position heatmap** overlaid on the official map radar.
+A Flask web app that turns a Counter-Strike 2 demo (`.dem`) file into a full
+**match report**: team scores, a per-player scoreboard, a round-by-round
+timeline, and player-position heatmaps overlaid on the official map radar.
 
-Upload a demo, pick a side (T / CT) and a heatmap style, and the app parses the
-demo with [awpy 2.x](https://github.com/pnxenopoulos/awpy) and renders the
-result.
+Upload a demo and the app parses it with
+[awpy 2.x](https://github.com/pnxenopoulos/awpy) and renders the result.
 
 ![flow](https://img.shields.io/badge/CS2-demo%20analysis-d9534f)
 
 ## Features
 
 - Upload `.dem` files through a simple web UI.
-- Choose the side to visualize: **T** or **CT**.
-- Choose the heatmap style: **histogram**, **hexbin**, or **density (KDE)**.
-- Positions are filtered to **alive players during live rounds** (awpy filters
-  out warmup/freeze-time ticks automatically).
+- **Team scores** detected from the demo (clan names when available), with the
+  final round count for each team.
+- **Player scoreboard** per team, sorted by rating:
+  - Kills / Deaths / Assists, +/- and K/D
+  - Headshot percentage
+  - ADR (average damage per round)
+  - KAST% (rounds with a kill, assist, survival or trade)
+  - Impact and an HLTV-style **rating**, computed by `awpy.stats`
+- **Round timeline**: winner, end reason (elimination, defuse, explosion,
+  time) and bomb-plant site for every round.
+- **Position heatmaps** for both T and CT sides (histogram, hexbin or KDE),
+  filtered to alive players during live rounds. Heatmaps are best-effort: if
+  the radar assets are missing the stats report still renders.
 - Uploaded demos are deleted from disk right after processing.
 
 ## Requirements
@@ -39,8 +48,8 @@ awpy get maps
 ```
 
 > `awpy get maps` downloads the radar PNGs and the map metadata that awpy uses
-> to convert in-game coordinates to radar pixels. The heatmap will not render
-> without it — the app shows a clear message reminding you to run it.
+> to convert in-game coordinates to radar pixels. Without it the app still
+> produces the full stats report, just without heatmaps.
 
 ## Running
 
@@ -59,23 +68,33 @@ Environment variables:
 
 ## How it works
 
-1. The uploaded demo is parsed with `awpy.Demo(path).parse()`.
-2. The map name is read from the demo header (`demo.header["map_name"]`).
-3. The tick-level position table (`demo.ticks`, a Polars DataFrame) is filtered
-   to alive players (`health > 0`) on the selected `side` (`"t"` / `"ct"`).
-4. The raw `(X, Y, Z)` coordinates are passed to `awpy.plot.heatmap`, which
-   handles the world-to-radar transform and draws the overlay.
-5. The resulting PNG is saved under `static/images/` and shown to the user.
+1. The uploaded demo is parsed once with `awpy.Demo(path).parse()`, requesting
+   the extra `team_clan_name` player property so players can be grouped into
+   their actual teams.
+2. `analysis.py` builds the report:
+   - **Scoreboard** — kills/deaths/assists/HS% are aggregated from the kill
+     feed (`demo.kills`, team kills excluded); ADR, KAST%, impact and rating
+     come from [`awpy.stats`](https://awpy.readthedocs.io/).
+   - **Teams & score** — players are grouped by clan name (with a
+     starting-side fallback), and each round's winning side is mapped to a
+     team through the per-round side assignments, so half-time and overtime
+     swaps are handled.
+   - **Rounds** — winner, end reason and bomb site from `demo.rounds`.
+   - **Heatmaps** — alive-player `(X, Y, Z)` positions for each side are
+     passed to `awpy.plot.heatmap`, which handles the world-to-radar
+     transform.
+3. The Flask layer (`app.py`) only handles the upload and renders the report.
 
 ## Project structure
 
 ```
 .
-├── app.py                # Flask app + demo processing
+├── app.py                # Flask routes + upload handling
+├── analysis.py           # demo parsing, stats, teams, rounds, heatmaps
 ├── requirements.txt
 ├── templates/
 │   ├── index.html        # upload form
-│   └── results.html      # heatmap result
+│   └── results.html      # match report (scoreboard, rounds, heatmaps)
 └── static/
     ├── uploads/          # transient demo uploads (git-ignored, auto-deleted)
     └── images/           # generated heatmaps (git-ignored)
@@ -83,8 +102,10 @@ Environment variables:
 
 ## Notes & limitations
 
-- CS2 demos are large; the upload cap is **500 MB** (`MAX_CONTENT_LENGTH` in
-  `app.py`). Parsing a full match can take a while.
+- CS2 demos are large; the upload cap is **1 GB** (`MAX_CONTENT_LENGTH` in
+  `app.py`). Parsing a full match takes ~30 s for a pro demo.
+- awpy requires the standard round events (`round_officially_ended`, …);
+  some early-2023 CS2 beta demos lack them and will fail to parse.
 - This app is intended for **local / development use**. Run it behind a proper
   WSGI server (e.g. gunicorn) and add authentication before exposing it
   publicly.

@@ -1,40 +1,31 @@
 """Flask web app to analyze Counter-Strike 2 demo (.dem) files.
 
-Upload a .dem file, parse it with awpy 2.x, then render a heatmap of player
-positions for a chosen side, overlaid on the official map radar.
+Upload a .dem file and get a full match report: team scores, a per-player
+scoreboard (K/D/A, ADR, KAST%, HS%, HLTV-style rating), a round-by-round
+timeline, and position heatmaps for both sides overlaid on the map radar.
 
 Quick start:
     pip install -r requirements.txt
     awpy get maps          # downloads radar images + map metadata (one time)
     python app.py
-
-awpy 2.x ships the coordinate metadata and radar images via ``awpy get maps``.
-The heatmap helper handles the world->radar coordinate transform internally,
-so we only feed it raw in-game (X, Y, Z) coordinates.
 """
 
 import os
 import uuid
 
-import awpy.plot
-import matplotlib
-
-matplotlib.use("Agg")  # headless backend; we only save figures to disk
-import matplotlib.pyplot as plt
-from awpy import Demo
-from flask import Flask, redirect, render_template, request, url_for
+from flask import Flask, render_template, request, url_for
 from werkzeug.utils import secure_filename
+
+from analysis import analyze_demo
 
 app = Flask(__name__)
 
 # Configuration
 UPLOAD_FOLDER = "static/uploads"
 IMAGE_FOLDER = "static/images"
-MAX_CONTENT_LENGTH = 500 * 1024 * 1024  # 500 MB upload cap (CS2 demos are large)
+MAX_CONTENT_LENGTH = 1024 * 1024 * 1024  # 1 GB upload cap (full CS2 matches can exceed 500 MB)
 ALLOWED_EXTENSIONS = {"dem"}
 HEATMAP_METHODS = {"hist", "hex", "kde"}
-# awpy uses "ct" / "t" for the side column after parsing.
-SIDES = {"t": "T side", "ct": "CT side"}
 
 app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
 app.config["IMAGE_FOLDER"] = IMAGE_FOLDER
@@ -57,9 +48,6 @@ def index():
         if not allowed_file(file.filename):
             return render_template("index.html", error="Only .dem files are supported.")
 
-        side = request.form.get("side", "t")
-        if side not in SIDES:
-            side = "t"
         method = request.form.get("method", "hist")
         if method not in HEATMAP_METHODS:
             method = "hist"
@@ -69,13 +57,10 @@ def index():
         demo_path = os.path.join(app.config["UPLOAD_FOLDER"], unique_name)
         try:
             file.save(demo_path)
-            image_url, map_name = process_demo(demo_path, side=side, method=method)
-            return render_template(
-                "results.html",
-                image_url=image_url,
-                map_name=map_name,
-                side_label=SIDES[side],
-            )
+            report = analyze_demo(demo_path, app.config["IMAGE_FOLDER"], method=method)
+            for heatmap in report["heatmaps"]:
+                heatmap["url"] = url_for("static", filename=f"images/{heatmap['file']}")
+            return render_template("results.html", report=report)
         except FileNotFoundError as exc:
             # Most likely the radar images / map metadata are not downloaded yet.
             return render_template(
@@ -92,48 +77,6 @@ def index():
                 os.remove(demo_path)
 
     return render_template("index.html")
-
-
-def process_demo(demo_path, side="t", method="hist"):
-    """Parse a demo and render a position heatmap for the given side.
-
-    Returns a tuple of ``(image_url, map_name)``.
-    """
-    demo = Demo(path=demo_path)
-    demo.parse()
-
-    map_name = (demo.header or {}).get("map_name")
-    if not map_name:
-        raise ValueError("Could not determine the map name from the demo header.")
-
-    ticks = demo.ticks
-    if ticks is None or ticks.is_empty():
-        raise ValueError("No tick data found in the demo.")
-
-    # Keep alive players (health > 0) on the requested side.
-    side_ticks = ticks.filter((ticks["side"] == side) & (ticks["health"] > 0))
-    if side_ticks.is_empty():
-        raise ValueError(f"No alive {SIDES[side]} positions found in the demo.")
-
-    # awpy.plot.heatmap expects raw in-game coordinates as (x, y, z) tuples and
-    # handles the radar transform itself.
-    points = list(
-        zip(
-            side_ticks["X"].to_list(),
-            side_ticks["Y"].to_list(),
-            side_ticks["Z"].to_list(),
-        )
-    )
-
-    fig, ax = awpy.plot.heatmap(map_name=map_name, points=points, method=method)
-    ax.set_title(f"{SIDES[side]} positions on {map_name}")
-
-    image_name = f"heatmap_{uuid.uuid4().hex}.png"
-    image_path = os.path.join(app.config["IMAGE_FOLDER"], image_name)
-    fig.savefig(image_path, bbox_inches="tight")
-    plt.close(fig)
-
-    return url_for("static", filename=f"images/{image_name}"), map_name
 
 
 if __name__ == "__main__":
